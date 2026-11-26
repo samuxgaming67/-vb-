@@ -1,24 +1,45 @@
 const WebSocket = require('ws');
-const wss = new WebSocket.Server({ port: process.env.PORT || 8080 });
+const http = require('http');
+
+// Server HTTP per ricevere i dati dallo scanner
+const server = http.createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/ingest') {
+        let body = '';
+        req.on('data', chunk => body += chunk);
+        req.on('end', () => {
+            try {
+                const data = JSON.parse(body);
+                // data formato: { jobId: "xxx", best: "Nome", money: 500000, tier: "og" }
+                const payload = `${data.jobId},${data.best},${data.money},${data.tier},120`;
+                
+                // Invia a tutti i client WebSocket connessi
+                wss.clients.forEach(client => {
+                    if (client.readyState === WebSocket.OPEN) {
+                        client.send(`GetData||Game01||${payload}`);
+                    }
+                });
+                console.log('[INGEST] Ricevuto:', data);
+                res.writeHead(200); res.end('OK');
+            } catch (e) {
+                res.writeHead(400); res.end('Bad Request');
+            }
+        });
+    } else {
+        res.writeHead(404); res.end();
+    }
+});
+
+const wss = new WebSocket.Server({ server });
 
 wss.on('connection', (ws) => {
-    console.log('Client connesso');
-    // Invia il messaggio di login (simula il protocollo)
+    console.log('Client notifier connesso');
     ws.send('InfoAcc||Login successful||{"Money":1000,"VipText":"vip"}');
-
     ws.on('message', (data) => {
-        const msg = data.toString();
-        if (msg.startsWith('GetData2')) {
-            // Invia un server finto per testare la lista
-            const payload = 'jobId123,FakeBrainrot,500000,og,120';
-            ws.send(`GetData||Game01||${payload}`);
+        if (data.toString().startsWith('GetData2')) {
+            // Non facciamo nulla, aspettiamo che lo scanner mandi i dati
         }
     });
-
-    // Heartbeat per tenere viva la connessione
-    const interval = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(`Ping||${Date.now()}`);
-    }, 5000);
-    ws.on('close', () => clearInterval(interval));
 });
-console.log('Server in ascolto');
+
+const PORT = process.env.PORT || 8080;
+server.listen(PORT, () => console.log(`Server in ascolto su porta ${PORT}`));
